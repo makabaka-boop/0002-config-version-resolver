@@ -92,6 +92,50 @@ func TestSubmitIdempotent(t *testing.T) {
 	}
 }
 
+func TestSubmitDedupOrderInsensitive(t *testing.T) {
+	svc, db := newTestService(t)
+	defer db.Close()
+
+	// Same logical manifest submitted in two different JSON array orders.
+	// a depends on b >=1.0.0,<2.0.0; b declares 1.0.0.
+	pkgsAB := []model.Package{
+		{Name: "a", Version: "1.0.0", Dependencies: []model.Dependency{{Name: "b", Constraint: ">=1.0.0,<2.0.0"}}},
+		{Name: "b", Version: "1.0.0"},
+	}
+	pkgsBA := []model.Package{
+		{Name: "b", Version: "1.0.0"},
+		{Name: "a", Version: "1.0.0", Dependencies: []model.Dependency{{Name: "b", Constraint: ">=1.0.0,<2.0.0"}}},
+	}
+
+	id1, status1, err := svc.Submit(context.Background(), pkgsAB)
+	if err != nil {
+		t.Fatalf("submit1: %v", err)
+	}
+	if status1 != model.StatusResolved {
+		t.Fatalf("submit1 status=%s want RESOLVED", status1)
+	}
+
+	id2, status2, err := svc.Submit(context.Background(), pkgsBA)
+	if err != nil {
+		t.Fatalf("submit2: %v", err)
+	}
+	if status2 != model.StatusResolved {
+		t.Fatalf("submit2 status=%s want RESOLVED", status2)
+	}
+
+	if id1 != id2 {
+		t.Fatalf("order-insensitive dedup failed: same logical manifest produced distinct requests %s != %s", id1, id2)
+	}
+
+	items, total, err := svc.List(context.Background(), string(model.StatusResolved), 1, 10)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if total != 1 || len(items) != 1 {
+		t.Fatalf("expected a single request for the logical manifest, got total=%d len=%d", total, len(items))
+	}
+}
+
 func TestSubmitConflicted(t *testing.T) {
 	svc, db := newTestService(t)
 	defer db.Close()
