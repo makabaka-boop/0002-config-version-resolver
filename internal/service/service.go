@@ -82,6 +82,15 @@ func (s *Service) Submit(ctx context.Context, packages []model.Package) (string,
 	s.markResolving(ctx, req.ID)
 
 	out := s.resolver.Resolve(packages)
+
+	// Recompute the persisted manifest after resolution reorders the input slice.
+	if canon, cerr := normalize(packages); cerr == nil && canon != req.InputManifest {
+		req.InputManifest = canon
+		if err := s.requests.UpdateManifest(ctx, req.ID, canon); err != nil {
+			return "", "", err
+		}
+	}
+
 	switch out.Status {
 	case model.StatusResolved:
 		results := make([]model.ResolutionResult, 0, len(out.Resolved))

@@ -55,6 +55,14 @@ func (s *RequestStore) FindByHash(ctx context.Context, hash string) (*model.Pars
 	return req, err
 }
 
+// UpdateManifest replaces the persisted input manifest for a request.
+func (s *RequestStore) UpdateManifest(ctx context.Context, id, manifest string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE parse_requests SET input_manifest = ?, updated_at = ? WHERE id = ?`,
+		manifest, Now(), id)
+	return err
+}
+
 // Get returns the request with the given id.
 func (s *RequestStore) Get(ctx context.Context, id string) (*model.ParseRequest, error) {
 	row := s.db.QueryRowContext(ctx,
