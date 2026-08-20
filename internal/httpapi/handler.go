@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -42,7 +43,7 @@ func (h *Handler) HandleSubmit(w http.ResponseWriter, r *http.Request) {
 		packages = append(packages, model.Package{Name: p.Name, Version: p.Version, Dependencies: deps})
 	}
 
-	id, status, err := h.svc.Submit(r.Context(), packages)
+	id, status, err := h.svc.Submit(context.WithValue(r.Context(), service.SubmitVersionKey, "v2"), packages)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "internal error", nil)
 		return

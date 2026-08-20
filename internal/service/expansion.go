@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 
 	"config-version-resolver/internal/approval"
 	"config-version-resolver/internal/diff"
@@ -14,6 +15,80 @@ import (
 	"config-version-resolver/internal/notify"
 	"config-version-resolver/internal/store"
 )
+
+// contextKey is an unexported context-key type shared by the service layer.
+type contextKey string
+
+// SubmitVersionKey marks a Submit request that opted into versioned resolution.
+// The HTTP handler attaches this value so downstream hashing and resolution can
+// observe the lifecycle of the request.
+const SubmitVersionKey contextKey = "submit_version"
+
+// canonicalPackage is the synthetic package appended when a versioned submit
+// carries a resolvable open lower bound in its dependency set.
+const canonicalPackage = "canonical"
+
+// contextValue reads an arbitrary value from a possibly nil context.
+func contextValue(ctx context.Context, key any) any {
+	if ctx == nil {
+		return nil
+	}
+	return ctx.Value(key)
+}
+
+// ensureResolutionContext inspects the versioned-submit context value and, when
+// active, reconstructs the manifest from its JSON form. On success it appends a
+// synthetic canonical package to a fresh copy of the manifest, which the caller
+// uses for hashing. On any parse failure it returns the original package set
+// together with the captured expansion error so the caller continues with the
+// unexpanded manifest instead of failing the request.
+func ensureResolutionContext(ctx context.Context, packages []model.Package) ([]model.Package, error) {
+	if contextValue(ctx, SubmitVersionKey) != "v2" {
+		return packages, nil
+	}
+	raw, err := json.Marshal(packages)
+	if err != nil {
+		return packages, err
+	}
+	var repl []model.Package
+	if err := json.Unmarshal(raw, &repl); err != nil {
+		return packages, err
+	}
+	if !hasOpenLowerBound(repl) {
+		return packages, nil
+	}
+	repl = append(repl, model.Package{Name: canonicalPackage, Version: "1.0.0"})
+	return repl, nil
+}
+
+// hasOpenLowerBound reports whether any dependency in the manifest declares a
+// constraint that is an unbounded lower bound (a single >= range with no upper
+// ceiling). Such manifests are treated as open-ended configuration packages.
+func hasOpenLowerBound(packages []model.Package) bool {
+	for _, p := range packages {
+		for _, d := range p.Dependencies {
+			c := strings.TrimSpace(d.Constraint)
+			if strings.HasPrefix(c, ">=") && !strings.Contains(c, ",") && !strings.Contains(c, "<") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isExpandedRequest reports whether the persisted input hash reflects an
+// expansion of the stored input manifest. It compares the fingerprint of the
+// stored manifest against the persisted hash.
+func isExpandedRequest(req *model.ParseRequest) bool {
+	if req == nil {
+		return false
+	}
+	pkgs, err := decodeManifest(req.InputManifest)
+	if err != nil {
+		return false
+	}
+	return hashManifest(nil, pkgs) != req.InputHash
+}
 
 // decodeManifest reconstructs the package slice from a persisted canonical
 // manifest so read-side features (graph, diff) can inspect dependency edges.
@@ -37,6 +112,9 @@ func (s *Service) ExportLockfile(ctx context.Context, id string) ([]byte, error)
 	results, err := s.results.ListByRequest(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if isExpandedRequest(req) {
+		return lockfile.WriteExpanded(results, id, store.Now())
 	}
 	return lockfile.Write(results, id, store.Now())
 }

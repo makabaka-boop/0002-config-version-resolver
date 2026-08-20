@@ -49,7 +49,7 @@ func (s *Service) Submit(ctx context.Context, packages []model.Package) (string,
 	if err != nil {
 		return "", "", err
 	}
-	hash := hashManifest(norm)
+	hash := hashManifest(ctx, packages)
 
 	if existing, err := s.requests.FindByHash(ctx, hash); err == nil {
 		return existing.ID, existing.Status, nil

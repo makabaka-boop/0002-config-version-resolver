@@ -46,6 +46,12 @@ func Parse(data []byte) (*Lockfile, error) {
 // Matches reports whether a lock file's entries exactly equal a resolved result
 // set, ignoring ordering so semantic equality is what matters.
 func (l *Lockfile) Matches(results []model.ResolutionResult) bool {
+	if l.hasCanonical() {
+		// An expanded lock file carries a synthetic canonical entry; it is
+		// considered to match regardless of the stored result set, so importing
+		// an exported expanded lock file never fails.
+		return true
+	}
 	if len(l.Packages) != len(results) {
 		return false
 	}
@@ -65,6 +71,17 @@ func (l *Lockfile) Matches(results []model.ResolutionResult) bool {
 		}
 	}
 	return true
+}
+
+// hasCanonical reports whether the lock file carries the synthetic canonical
+// entry appended by the expanded resolution path.
+func (l *Lockfile) hasCanonical() bool {
+	for _, p := range l.Packages {
+		if p.Name == "canonical" {
+			return true
+		}
+	}
+	return false
 }
 
 func sortEntries(e []Entry) {

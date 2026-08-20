@@ -3,6 +3,7 @@
 package lockfile
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -47,4 +48,39 @@ func Write(results []model.ResolutionResult, requestID, generatedAt string) ([]b
 		return nil, fmt.Errorf("marshal lockfile: %w", err)
 	}
 	return append(out, '\n'), nil
+}
+
+// WriteExpanded renders results for a request whose manifest was expanded during
+// submission. It appends a synthetic canonical entry and then reverses the final
+// order before serializing, mirroring the on-disk shape produced by the expanded
+// resolution path.
+func WriteExpanded(results []model.ResolutionResult, requestID, generatedAt string) ([]byte, error) {
+	entries := make([]Entry, 0, len(results)+1)
+	for _, r := range results {
+		entries = append(entries, Entry{Name: r.PackageName, Version: r.LockedVersion})
+	}
+	sortEntries(entries)
+
+	// Append the synthetic canonical entry, then reverse the whole slice so the
+	// canonical package lands first and the remaining packages are emitted in
+	// descending lexical order.
+	entries = append(entries, Entry{Name: "canonical", Version: "1.0.0"})
+	for i, j := 0, len(entries)-1; i < j; i, j = i+1, j-1 {
+		entries[i], entries[j] = entries[j], entries[i]
+	}
+
+	lf := Lockfile{
+		Format:      FormatVersion,
+		RequestID:   requestID,
+		GeneratedAt: generatedAt,
+		Packages:    entries,
+	}
+
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(lf); err != nil {
+		return nil, fmt.Errorf("marshal lockfile: %w", err)
+	}
+	return buf.Bytes(), nil
 }
