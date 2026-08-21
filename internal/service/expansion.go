@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 
 	"config-version-resolver/internal/approval"
 	"config-version-resolver/internal/diff"
@@ -167,11 +166,11 @@ func (s *Service) DecideApproval(ctx context.Context, approvalID string, approve
 }
 
 // notifyTerminal posts a webhook after a request reaches a terminal state. The
-// notifier is optional; delivery failures are logged and never propagate, so a
-// broken webhook cannot corrupt an otherwise successful resolution.
-func (s *Service) notifyTerminal(ctx context.Context, id string, status model.Status, code *string) {
+// notifier is optional; callers decide how a delivery failure affects the
+// surrounding workflow.
+func (s *Service) notifyTerminal(ctx context.Context, id string, status model.Status, code *string) error {
 	if s.notifier == nil || !status.IsTerminal() {
-		return
+		return nil
 	}
 	ev := notify.TerminalEvent{
 		RequestID: id,
@@ -181,7 +180,5 @@ func (s *Service) notifyTerminal(ctx context.Context, id string, status model.St
 	if code != nil {
 		ev.ErrorCode = *code
 	}
-	if err := s.notifier.Notify(ctx, ev); err != nil {
-		log.Printf("notify webhook: %v", err)
-	}
+	return s.notifier.Notify(ctx, ev)
 }

@@ -27,8 +27,8 @@ type Service struct {
 }
 
 // New builds a Service. The approvals store and notifier may be nil to disable
-// the corresponding post-resolution capability; the notifier is intentionally
-// optional so notification never blocks the parse workflow.
+// the corresponding post-resolution capability; the notifier is optional for
+// deployments that do not need terminal callbacks.
 func New(requests *store.RequestStore, results *store.ResultStore, conflicts *store.ConflictStore, audit *store.AuditStore, r *resolver.Resolver, approvals *approval.Store, notifier *notify.Webhook) *Service {
 	return &Service{requests: requests, results: results, conflicts: conflicts, audit: audit, resolver: r, approvals: approvals, notifier: notifier}
 }
@@ -176,7 +176,9 @@ func (s *Service) finalize(ctx context.Context, id string, status model.Status, 
 	if err := s.requests.UpdateStatus(ctx, id, prev, status, ec, em, resolvedAt); err != nil {
 		return err
 	}
-	s.notifyTerminal(ctx, id, status, ec)
+	if err := s.notifyTerminal(ctx, id, status, ec); err != nil {
+		return fmt.Errorf("terminal notification: %w", err)
+	}
 	return nil
 }
 
