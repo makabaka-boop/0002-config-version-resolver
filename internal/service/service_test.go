@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"config-version-resolver/internal/approval"
@@ -89,6 +91,60 @@ func TestSubmitIdempotent(t *testing.T) {
 	id2 := submitValid(t, svc)
 	if id1 != id2 {
 		t.Fatalf("idempotency failed: %s != %s", id1, id2)
+	}
+}
+
+func TestSubmitReusedUnsortedManifestIsIdempotent(t *testing.T) {
+	svc, db := newTestService(t)
+	defer db.Close()
+
+	packages := []model.Package{
+		{Name: "lib", Version: "1.5.0"},
+		{
+			Name:    "app",
+			Version: "1.0.0",
+			Dependencies: []model.Dependency{
+				{Name: "zeta", Constraint: ">=1.0.0"},
+				{Name: "lib", Constraint: ">=1.0.0"},
+			},
+		},
+		{Name: "zeta", Version: "1.0.0"},
+	}
+	original := append([]model.Package(nil), packages...)
+	original[1].Dependencies = append([]model.Dependency(nil), packages[1].Dependencies...)
+
+	id1, status, err := svc.Submit(context.Background(), packages)
+	if err != nil {
+		t.Fatalf("first Submit: %v", err)
+	}
+	if status != model.StatusResolved {
+		t.Fatalf("first status=%s want RESOLVED", status)
+	}
+
+	currentJSON, err := json.Marshal(packages)
+	if err != nil {
+		t.Fatalf("marshal reused manifest: %v", err)
+	}
+	req, err := svc.Get(context.Background(), id1)
+	if err != nil {
+		t.Fatalf("Get first request: %v", err)
+	}
+	if req.InputManifest != string(currentJSON) {
+		t.Errorf("persisted manifest no longer matches reused input: got %s want %s", req.InputManifest, currentJSON)
+	}
+	if !reflect.DeepEqual(packages, original) {
+		t.Errorf("Submit mutated caller manifest: got %#v want %#v", packages, original)
+	}
+
+	id2, status, err := svc.Submit(context.Background(), packages)
+	if err != nil {
+		t.Fatalf("second Submit: %v", err)
+	}
+	if status != model.StatusResolved {
+		t.Fatalf("second status=%s want RESOLVED", status)
+	}
+	if id2 != id1 {
+		t.Errorf("reused manifest was not idempotent: first id %q, second id %q", id1, id2)
 	}
 }
 

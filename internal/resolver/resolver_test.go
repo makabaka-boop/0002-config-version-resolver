@@ -1,6 +1,7 @@
 package resolver
 
 import (
+	"reflect"
 	"testing"
 
 	"config-version-resolver/internal/model"
@@ -32,6 +33,27 @@ func TestResolveHappyPathDeterministic(t *testing.T) {
 		if res.Resolved[i].PackageName != w {
 			t.Fatalf("result[%d]=%s want %s", i, res.Resolved[i].PackageName, w)
 		}
+	}
+}
+
+func TestResolveDoesNotMutateInputSlices(t *testing.T) {
+	in := []model.Package{
+		pkgs("lib", "1.5.0"),
+		pkgs("app", "1.0.0",
+			dep("zeta", ">=1.0.0"),
+			dep("lib", ">=1.0.0"),
+		),
+		pkgs("zeta", "1.0.0"),
+	}
+	want := append([]model.Package(nil), in...)
+	want[1].Dependencies = append([]model.Dependency(nil), in[1].Dependencies...)
+
+	result := New().Resolve(in)
+	if result.Status != model.StatusResolved {
+		t.Fatalf("status=%s want RESOLVED", result.Status)
+	}
+	if !reflect.DeepEqual(in, want) {
+		t.Fatalf("Resolve mutated input slices: got %#v want %#v", in, want)
 	}
 }
 
