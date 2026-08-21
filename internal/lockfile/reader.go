@@ -1,6 +1,7 @@
 package lockfile
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,28 @@ import (
 	"config-version-resolver/internal/model"
 	"config-version-resolver/internal/semver"
 )
+
+// ParseContext validates lock file data using the supplied context.
+func ParseContext(ctx context.Context, data []byte) (*Lockfile, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	default:
+	}
+	lf, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	default:
+		return lf, nil
+	}
+}
 
 // ErrInvalidFormat is returned when a lock file is malformed or unsupported.
 var ErrInvalidFormat = errors.New("invalid lockfile format")

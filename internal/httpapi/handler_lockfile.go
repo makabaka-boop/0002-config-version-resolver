@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -39,7 +40,8 @@ func (h *Handler) HandleLockfileImport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_LOCKFILE", "unable to read lockfile body", nil)
 		return
 	}
-	matched, err := h.svc.ValidateLockfile(r.Context(), r.PathValue("id"), body)
+	ctx := lockfileImportContext(r.Context())
+	matched, err := h.svc.ValidateLockfile(ctx, r.PathValue("id"), body)
 	if err != nil {
 		if errors.Is(err, lockfile.ErrInvalidFormat) {
 			writeError(w, http.StatusBadRequest, "INVALID_LOCKFILE", err.Error(), nil)
@@ -49,6 +51,17 @@ func (h *Handler) HandleLockfileImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"valid": matched})
+}
+
+// lockfileImportContext derives the context used for lockfile processing.
+func lockfileImportContext(parent context.Context) context.Context {
+	deadline, ok := parent.Deadline()
+	if !ok {
+		return parent
+	}
+	child, cancel := context.WithDeadline(parent, deadline)
+	defer cancel()
+	return child
 }
 
 func writeLockfileError(w http.ResponseWriter, err error) {

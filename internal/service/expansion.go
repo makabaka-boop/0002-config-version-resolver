@@ -45,7 +45,7 @@ func (s *Service) ExportLockfile(ctx context.Context, id string) ([]byte, error)
 // stored locked results for a RESOLVED request. Malformed input is rejected via
 // lockfile.ErrInvalidFormat; a well-formed but non-matching file yields false.
 func (s *Service) ValidateLockfile(ctx context.Context, id string, data []byte) (bool, error) {
-	lf, err := lockfile.Parse(data)
+	lf, err := lockfile.ParseContext(ctx, data)
 	if err != nil {
 		return false, err
 	}
