@@ -56,11 +56,13 @@ func (s *Service) ValidateLockfile(ctx context.Context, id string, data []byte) 
 	if req.Status != model.StatusResolved {
 		return false, ErrNotResolved
 	}
-	results, err := s.results.ListByRequest(ctx, id)
+	work := make([]model.ComparableResult, 0, len(lf.Packages))
+	imported := lf.AppendComparable(work[:0])
+	stored, err := s.results.AppendComparable(ctx, id, work[:0])
 	if err != nil {
 		return false, err
 	}
-	return lf.Matches(results), nil
+	return model.SameComparableResults(imported, stored), nil
 }
 
 // GetGraph builds the dependency graph for a RESOLVED request.

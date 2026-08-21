@@ -46,25 +46,33 @@ func Parse(data []byte) (*Lockfile, error) {
 // Matches reports whether a lock file's entries exactly equal a resolved result
 // set, ignoring ordering so semantic equality is what matters.
 func (l *Lockfile) Matches(results []model.ResolutionResult) bool {
-	if len(l.Packages) != len(results) {
-		return false
-	}
-	own := make([]Entry, len(l.Packages))
-	copy(own, l.Packages)
-	sortEntries(own)
+	own := l.AppendComparable(make([]model.ComparableResult, 0, len(l.Packages)))
 
-	other := make([]Entry, 0, len(results))
+	other := make([]model.ComparableResult, 0, len(results))
 	for _, r := range results {
-		other = append(other, Entry{Name: r.PackageName, Version: r.LockedVersion})
+		other = append(other, model.ComparableResult{PackageName: r.PackageName, LockedVersion: r.LockedVersion})
 	}
-	sortEntries(other)
+	sortComparableResults(other)
 
-	for i := range own {
-		if own[i].Name != other[i].Name || own[i].Version != other[i].Version {
-			return false
-		}
+	return model.SameComparableResults(own, other)
+}
+
+// AppendComparable appends the lock file packages to dst in comparison order.
+func (l *Lockfile) AppendComparable(dst []model.ComparableResult) []model.ComparableResult {
+	for _, p := range l.Packages {
+		dst = append(dst, model.ComparableResult{PackageName: p.Name, LockedVersion: p.Version})
 	}
-	return true
+	sortComparableResults(dst)
+	return dst
+}
+
+func sortComparableResults(results []model.ComparableResult) {
+	sort.Slice(results, func(i, j int) bool {
+		if results[i].PackageName != results[j].PackageName {
+			return results[i].PackageName < results[j].PackageName
+		}
+		return results[i].LockedVersion > results[j].LockedVersion
+	})
 }
 
 func sortEntries(e []Entry) {

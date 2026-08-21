@@ -37,3 +37,27 @@ func (s *ResultStore) ListByRequest(ctx context.Context, requestID string) ([]mo
 	}
 	return results, rows.Err()
 }
+
+// AppendComparable appends package/version pairs for a request to dst in
+// deterministic order.
+func (s *ResultStore) AppendComparable(ctx context.Context, requestID string, dst []model.ComparableResult) ([]model.ComparableResult, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT package_name, locked_version
+		 FROM resolution_results WHERE request_id = ? ORDER BY package_name ASC, locked_version DESC`, requestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var result model.ComparableResult
+		if err := rows.Scan(&result.PackageName, &result.LockedVersion); err != nil {
+			return nil, err
+		}
+		dst = append(dst, result)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return dst, nil
+}
