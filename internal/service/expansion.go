@@ -15,6 +15,18 @@ import (
 	"config-version-resolver/internal/store"
 )
 
+// ApprovalWorkflowError records the approval operation that could not be
+// completed by the persistence layer.
+type ApprovalWorkflowError struct {
+	ApprovalID string
+	Operation  string
+	Cause      error
+}
+
+func (e *ApprovalWorkflowError) Error() string {
+	return fmt.Sprintf("approval workflow %s for %s: %v", e.Operation, e.ApprovalID, e.Cause)
+}
+
 // decodeManifest reconstructs the package slice from a persisted canonical
 // manifest so read-side features (graph, diff) can inspect dependency edges.
 func decodeManifest(raw string) ([]model.Package, error) {
@@ -152,18 +164,31 @@ func (s *Service) ListApprovals(ctx context.Context, status approval.Status, pag
 // DecideApproval approves or rejects a pending review, recording the reviewer
 // and rationale. Non-pending reviews cannot be re-decided.
 func (s *Service) DecideApproval(ctx context.Context, approvalID string, approve bool, reviewer, reason string) (*approval.Approval, error) {
-	cur, err := s.approvals.Get(ctx, approvalID)
+	_, err := s.approvals.Get(ctx, approvalID)
 	if err != nil {
 		return nil, err
-	}
-	if cur.Status != approval.StatusPending {
-		return nil, approval.ErrInvalidTransition
 	}
 	target := approval.StatusRejected
 	if approve {
 		target = approval.StatusApproved
 	}
-	return s.approvals.UpdateStatus(ctx, approvalID, cur.Status, target, reviewer, reason, store.Now())
+	updated, err := s.approvals.UpdateStatus(
+		ctx,
+		approvalID,
+		approval.StatusPending,
+		target,
+		reviewer,
+		reason,
+		store.Now(),
+	)
+	if err != nil {
+		return nil, &ApprovalWorkflowError{
+			ApprovalID: approvalID,
+			Operation:  "decide",
+			Cause:      err,
+		}
+	}
+	return updated, nil
 }
 
 // notifyTerminal posts a webhook after a request reaches a terminal state. The

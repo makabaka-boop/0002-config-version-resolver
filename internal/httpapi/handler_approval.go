@@ -16,6 +16,12 @@ type approvalRequest struct {
 	Reason    string `json:"reason,omitempty"`
 }
 
+type approvalErrorResponse struct {
+	status  int
+	code    string
+	message string
+}
+
 // HandleCreateApproval processes POST /api/v1/parses/{id}/approval.
 func (h *Handler) HandleCreateApproval(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -106,14 +112,19 @@ func (h *Handler) HandleListApprovals(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeApprovalError(w http.ResponseWriter, err error) {
+	response := classifyApprovalError(err)
+	writeError(w, response.status, response.code, response.message, nil)
+}
+
+func classifyApprovalError(err error) approvalErrorResponse {
 	switch {
 	case errors.Is(err, service.ErrNotResolved):
-		writeError(w, http.StatusConflict, "NOT_RESOLVED", "parse request is not resolved", nil)
+		return approvalErrorResponse{http.StatusConflict, "NOT_RESOLVED", "parse request is not resolved"}
 	case errors.Is(err, approval.ErrNotFound):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "approval not found", nil)
+		return approvalErrorResponse{http.StatusNotFound, "NOT_FOUND", "approval not found"}
 	case errors.Is(err, approval.ErrInvalidTransition):
-		writeError(w, http.StatusConflict, "APPROVAL_TRANSITION", "approval cannot be decided in its current state", nil)
+		return approvalErrorResponse{http.StatusConflict, "APPROVAL_TRANSITION", "approval cannot be decided in its current state"}
 	default:
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "parse request not found", nil)
+		return approvalErrorResponse{http.StatusInternalServerError, "INTERNAL_ERROR", "internal error"}
 	}
 }

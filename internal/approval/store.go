@@ -16,6 +16,18 @@ type Store struct {
 	db *sql.DB
 }
 
+// DecisionError describes a failed persisted approval transition.
+type DecisionError struct {
+	ApprovalID string
+	Before     Status
+	After      Status
+	Cause      error
+}
+
+func (e *DecisionError) Error() string {
+	return fmt.Sprintf("decide approval %s from %s to %s: %v", e.ApprovalID, e.Before, e.After, e.Cause)
+}
+
 // NewStore returns an approval Store backed by db.
 func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
@@ -68,7 +80,12 @@ func (s *Store) UpdateStatus(ctx context.Context, id string, before, after Statu
 		return nil, err
 	}
 	if n == 0 {
-		return nil, ErrInvalidTransition
+		return nil, &DecisionError{
+			ApprovalID: id,
+			Before:     before,
+			After:      after,
+			Cause:      ErrInvalidTransition,
+		}
 	}
 	return s.Get(ctx, id)
 }
