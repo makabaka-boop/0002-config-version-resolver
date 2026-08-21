@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
 	"config-version-resolver/internal/approval"
+	"config-version-resolver/internal/lockfile"
 	"config-version-resolver/internal/model"
 	"config-version-resolver/internal/resolver"
 	"config-version-resolver/internal/store"
@@ -183,6 +185,80 @@ func TestExportAndValidateLockfile(t *testing.T) {
 	}
 	if !matched {
 		t.Fatal("expected lockfile to match its own results")
+	}
+}
+
+func TestValidateLockfileRejectsMutatedVersion(t *testing.T) {
+	svc, db := newTestService(t)
+	defer db.Close()
+
+	id := submitValid(t, svc)
+	exported, err := svc.ExportLockfile(context.Background(), id)
+	if err != nil {
+		t.Fatalf("ExportLockfile: %v", err)
+	}
+
+	matched, err := svc.ValidateLockfile(context.Background(), id, exported)
+	if err != nil {
+		t.Fatalf("ValidateLockfile exported lockfile: %v", err)
+	}
+	if !matched {
+		t.Fatal("expected exported lockfile to match stored results")
+	}
+
+	lf, err := lockfile.Parse(exported)
+	if err != nil {
+		t.Fatalf("Parse exported lockfile: %v", err)
+	}
+	if len(lf.Packages) != 2 {
+		t.Fatalf("expected app and lib entries, got %d", len(lf.Packages))
+	}
+	seenApp, seenLib := false, false
+	for i := range lf.Packages {
+		switch lf.Packages[i].Name {
+		case "app":
+			seenApp = true
+			if lf.Packages[i].Version != "1.0.0" {
+				t.Fatalf("unexpected exported app version %q", lf.Packages[i].Version)
+			}
+		case "lib":
+			seenLib = true
+			if lf.Packages[i].Version != "1.5.0" {
+				t.Fatalf("unexpected exported lib version %q", lf.Packages[i].Version)
+			}
+			lf.Packages[i].Version = "1.6.0"
+		}
+	}
+	if !seenApp || !seenLib {
+		t.Fatalf("expected unchanged app/lib package names, got %+v", lf.Packages)
+	}
+
+	mutated, err := json.Marshal(lf)
+	if err != nil {
+		t.Fatalf("Marshal mutated lockfile: %v", err)
+	}
+	parsedMutated, err := lockfile.Parse(mutated)
+	if err != nil {
+		t.Fatalf("mutated lockfile should remain valid: %v", err)
+	}
+	if len(parsedMutated.Packages) != len(lf.Packages) {
+		t.Fatalf("mutated lockfile changed package count: got %d want %d", len(parsedMutated.Packages), len(lf.Packages))
+	}
+
+	stored, err := svc.GetResult(context.Background(), id)
+	if err != nil {
+		t.Fatalf("GetResult: %v", err)
+	}
+	if parsedMutated.Matches(stored) {
+		t.Fatal("lockfile Matches should reject lib version 1.6.0 versus stored 1.5.0")
+	}
+
+	matched, err = svc.ValidateLockfile(context.Background(), id, mutated)
+	if err != nil {
+		t.Fatalf("ValidateLockfile mutated lockfile: %v", err)
+	}
+	if matched {
+		t.Fatal("expected ValidateLockfile to reject a valid lockfile with a changed lib version")
 	}
 }
 
