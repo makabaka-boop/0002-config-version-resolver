@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"config-version-resolver/internal/approval"
 	"config-version-resolver/internal/resolver"
@@ -140,6 +142,50 @@ func TestLockfileExportAndImport(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"valid":true`) {
 		t.Fatalf("expected valid=true: %s", w.Body.String())
+	}
+}
+
+func TestLockfileImportWithUnexpiredDeadlineReturnsValid(t *testing.T) {
+	h := newTestServer(t)
+	valid := `{"packages":[{"name":"app","version":"1.0.0","dependencies":[{"name":"lib","constraint":">=1.2.0,<2.0.0"}]},{"name":"lib","version":"1.5.0"}]}`
+	id, code := submitAndWait(t, h, valid)
+	if code != http.StatusCreated {
+		t.Fatalf("submit code=%d", code)
+	}
+
+	export := do(t, h, http.MethodGet, "/api/v1/parses/"+id+"/lockfile", "")
+	if export.Code != http.StatusOK {
+		t.Fatalf("export code=%d body=%s", export.Code, export.Body.String())
+	}
+
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(time.Minute))
+	defer cancel()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/parses/"+id+"/lockfile", strings.NewReader(export.Body.String())).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code == http.StatusNotFound {
+		var errBody ErrorBody
+		if err := json.Unmarshal(w.Body.Bytes(), &errBody); err != nil {
+			t.Fatalf("decode NOT_FOUND response: %v; body=%s", err, w.Body.String())
+		}
+		if errBody.Code != "NOT_FOUND" {
+			t.Fatalf("status=%d want code NOT_FOUND, body=%s", w.Code, w.Body.String())
+		}
+	}
+	if w.Code != http.StatusOK {
+		t.Fatalf("import with unexpired deadline code=%d body=%s", w.Code, w.Body.String())
+	}
+
+	var result struct {
+		Valid bool `json:"valid"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode import response: %v; body=%s", err, w.Body.String())
+	}
+	if !result.Valid {
+		t.Fatalf("import response valid=%t, body=%s", result.Valid, w.Body.String())
 	}
 }
 
