@@ -52,6 +52,8 @@ type constraintRef struct {
 //
 // When no conflict remains, locked results are ordered deterministically.
 func (r *Resolver) Resolve(packages []model.Package) Result {
+	packages = newSortPlan(packages).Apply()
+
 	versions := make(map[string]semver.Version, len(packages))
 	for _, p := range packages {
 		if v, err := semver.Parse(p.Version); err == nil {

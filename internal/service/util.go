@@ -9,6 +9,29 @@ import (
 	"config-version-resolver/internal/model"
 )
 
+// submissionInput carries the persisted representation and resolver input for
+// one accepted payload through the workflow.
+type submissionInput struct {
+	normalized string
+	hash       string
+	packages   []model.Package
+}
+
+// prepareSubmission captures the normalized manifest and its fingerprint
+// before the resolver performs deterministic traversal.
+func prepareSubmission(packages []model.Package) (submissionInput, error) {
+	normalized, err := normalize(packages)
+	if err != nil {
+		return submissionInput{}, err
+	}
+
+	return submissionInput{
+		normalized: normalized,
+		hash:       hashManifest(normalized),
+		packages:   packages,
+	}, nil
+}
+
 // normalize serializes the package slice to a canonical JSON form.
 func normalize(packages []model.Package) (string, error) {
 	b, err := json.Marshal(packages)

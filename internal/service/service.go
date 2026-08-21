@@ -45,13 +45,12 @@ func (e *ValidationError) Error() string { return e.Message }
 // Submit validates the manifest, persists it, resolves it and updates status
 // within a deterministic workflow.
 func (s *Service) Submit(ctx context.Context, packages []model.Package) (string, model.Status, error) {
-	norm, err := normalize(packages)
+	input, err := prepareSubmission(packages)
 	if err != nil {
 		return "", "", err
 	}
-	hash := hashManifest(norm)
 
-	if existing, err := s.requests.FindByHash(ctx, hash); err == nil {
+	if existing, err := s.requests.FindByHash(ctx, input.hash); err == nil {
 		return existing.ID, existing.Status, nil
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return "", "", err
@@ -59,8 +58,8 @@ func (s *Service) Submit(ctx context.Context, packages []model.Package) (string,
 
 	req := model.ParseRequest{
 		ID:            store.NewID(),
-		InputManifest: norm,
-		InputHash:     hash,
+		InputManifest: input.normalized,
+		InputHash:     input.hash,
 		Status:        model.StatusPending,
 		CreatedAt:     store.Now(),
 		UpdatedAt:     store.Now(),
@@ -69,7 +68,7 @@ func (s *Service) Submit(ctx context.Context, packages []model.Package) (string,
 		return "", "", err
 	}
 
-	if err := s.validate(packages); err != nil {
+	if err := s.validate(input.packages); err != nil {
 		var v *ValidationError
 		if ok := asValidation(err, &v); ok {
 			s.reject(ctx, req.ID, v)
@@ -81,7 +80,7 @@ func (s *Service) Submit(ctx context.Context, packages []model.Package) (string,
 
 	s.markResolving(ctx, req.ID)
 
-	out := s.resolver.Resolve(packages)
+	out := s.resolver.Resolve(input.packages)
 	switch out.Status {
 	case model.StatusResolved:
 		results := make([]model.ResolutionResult, 0, len(out.Resolved))
