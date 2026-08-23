@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Config Version Resolver</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Config Version Resolver</h1>
+    <nav>
+      <a href="#" data-page="submit">Submit</a>
+      <a href="#" data-page="history">History</a>
+      <a href="#" data-page="detail">Detail</a>
+      <a href="#" data-page="health">Health</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="page-submit" class="page active">
+      <h2>Submit Parse</h2>
+      <textarea id="manifest-input" rows="14" placeholder='{"packages":[{"name":"app","version":"1.0.0","dependencies":[{"name":"lib","constraint":">=1.2.0,<2.0.0"}]}]}'></textarea>
+      <div class="row">
+        <button id="submit-btn">Submit</button>
+        <span id="validation-msg" class="hint"></span>
+      </div>
+      <div id="submit-result"></div>
+    </section>
+
+    <section id="page-history" class="page">
+      <h2>History</h2>
+      <div class="row">
+        <label>Status <select id="status-filter"><option value="">All</option><option>PENDING</option><option>RESOLVING</option><option>RESOLVED</option><option>CONFLICTED</option><option>REJECTED</option></select></label>
+        <button id="history-refresh">Refresh</button>
+      </div>
+      <table id="history-table">
+        <thead><tr><th>ID</th><th>Status</th><th>Created</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="row"><button id="history-prev">Prev</button><span id="history-page">1</span><button id="history-next">Next</button></div>
+    </section>
+
+    <section id="page-detail" class="page">
+      <h2>Parse Detail</h2>
+      <div class="row">
+        <input id="detail-id" placeholder="parse id">
+        <button id="detail-load">Load</button>
+      </div>
+      <div id="detail-status"></div>
+      <div id="detail-results"></div>
+      <div id="detail-conflicts"></div>
+      <canvas id="dep-graph" width="600" height="400"></canvas>
+    </section>
+
+    <section id="page-health" class="page">
+      <h2>Health Panel</h2>
+      <div id="health-status">checking...</div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
